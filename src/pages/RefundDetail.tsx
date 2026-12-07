@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refundsApi } from '../api'
-import { PendingRefundStatus } from '../types'
-import { ArrowLeft, CheckCircle, XCircle, AlertTriangle, Receipt, DollarSign, FileText } from 'lucide-react'
+import { PendingRefundStatus, type RefundAttempt, type RefundAttemptEvent } from '../types'
+import { ArrowLeft, CheckCircle, XCircle, AlertTriangle, Receipt, DollarSign, FileText, RefreshCw, Clock } from 'lucide-react'
 
 export const RefundDetail = () => {
   const { refundId } = useParams<{ refundId: string }>()
@@ -29,6 +29,24 @@ export const RefundDetail = () => {
   const shop = data?.data?.shop
   const order = data?.data?.order
   const customer = data?.data?.customer
+
+  const { data: attemptsData } = useQuery({
+    queryKey: ['refund-attempts', refundId],
+    queryFn: () => refundsApi.getAttempts(refundId!),
+    enabled: !!refundId,
+    refetchInterval: 30000,
+  })
+  const attempts = attemptsData?.data?.attempts ?? []
+  const attemptEvents = attemptsData?.data?.events ?? []
+
+  const retryMutation = useMutation({
+    mutationFn: () => refundsApi.retryRefund(refundId!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['enriched-refund', refundId] })
+      queryClient.invalidateQueries({ queryKey: ['refund-attempts', refundId] })
+      queryClient.invalidateQueries({ queryKey: ['refunds'] })
+    },
+  })
 
   const processMutation = useMutation({
     mutationFn: () =>
@@ -147,7 +165,8 @@ export const RefundDetail = () => {
                   value={refund.status}
                   badge={refund.status === PendingRefundStatus.PENDING_ADMIN_REVIEW ? 'amber' :
                          refund.status === PendingRefundStatus.COMPLETED ? 'emerald' :
-                         refund.status === PendingRefundStatus.FAILED ? 'red' : 'gray'}
+                         refund.status === PendingRefundStatus.FAILED ? 'red' :
+                         refund.status === PendingRefundStatus.PROCESSING ? 'indigo' : 'gray'}
                 />
                 <InfoItem label="Currency" value={refund.currency} />
                 <InfoItem
@@ -235,6 +254,51 @@ export const RefundDetail = () => {
             </div>
           )}
 
+          {/* Stripe refunds */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="px-6 py-4 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-gray-900">Stripe refunds</h2>
+              {refund.status === PendingRefundStatus.FAILED && (
+                <button
+                  onClick={() => retryMutation.mutate()}
+                  disabled={retryMutation.isPending}
+                  className="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-semibold py-2 px-4 rounded-lg transition-colors"
+                >
+                  <RefreshCw className={`w-4 h-4 ${retryMutation.isPending ? 'animate-spin' : ''}`} />
+                  {retryMutation.isPending ? 'Retrying...' : 'Retry failed'}
+                </button>
+              )}
+            </div>
+            <div className="p-6 space-y-4">
+              {refund.status === PendingRefundStatus.PROCESSING && (
+                <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-3 flex items-start gap-3 text-sm text-indigo-800">
+                  <Clock className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                  <p>
+                    <span className="font-semibold">Waiting for Stripe to confirm.</span> The refund was submitted and
+                    stays in Processing until Stripe reports it as succeeded. This page refreshes automatically.
+                  </p>
+                </div>
+              )}
+              {retryMutation.isError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+                  {retryMutation.error instanceof Error ? retryMutation.error.message : 'Retry failed'}
+                </div>
+              )}
+              {attempts.length === 0 ? (
+                <p className="text-sm text-gray-600">No Stripe refunds have been attempted yet.</p>
+              ) : (
+                attempts.map((a) => (
+                  <AttemptRow
+                    key={a.id}
+                    attempt={a}
+                    events={attemptEvents.filter((e) => e.attempt_id === a.id)}
+                    currency={refund.currency}
+                  />
+                ))
+              )}
+            </div>
+          </div>
+
           {/* Payment Intents */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
             <h3 className="font-semibold text-gray-900 mb-3 flex items-center justify-between">
@@ -320,7 +384,7 @@ export const RefundDetail = () => {
             <div className="p-6 space-y-4">
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
                 <p className="text-xs text-blue-800 font-medium">
-                  Customer receives 100% refund. Restaurant pays back net amount received. Platform contributes commission.
+                  Customer receives 100% back. The restaurant pays back the refund minus MunchMap's commission, which MunchMap hands back. Stripe's own processing fee is not returned by Stripe.
                 </p>
               </div>
 
@@ -336,18 +400,18 @@ export const RefundDetail = () => {
 
               <div className="flex justify-between items-center pb-3 border-b border-indigo-200">
                 <div>
-                  <span className="text-sm text-indigo-800 font-medium">Restaurant Payback</span>
-                  <p className="text-xs text-indigo-600">Net amount they received</p>
+                  <span className="text-sm text-indigo-800 font-medium">Taken back from the restaurant</span>
+                  <p className="text-xs text-indigo-600">Refund minus the commission handed back</p>
                 </div>
                 <span className="text-lg font-bold text-red-700">
-                  {refund.currency} {parseFloat(refund.restaurant_deduction).toFixed(2)}
+                  {refund.currency} {(parseFloat(refund.total_amount) - parseFloat(refund.platform_commission)).toFixed(2)}
                 </span>
               </div>
 
               <div className="flex justify-between items-center pt-2">
                 <div>
-                  <span className="text-sm font-medium text-indigo-900">Platform Contribution</span>
-                  <p className="text-xs text-indigo-600">Commission absorbed by platform</p>
+                  <span className="text-sm font-medium text-indigo-900">Commission handed back</span>
+                  <p className="text-xs text-indigo-600">MunchMap returns its commission on this refund</p>
                 </div>
                 <span className="text-lg font-bold text-indigo-700">
                   {refund.currency} {parseFloat(refund.platform_commission).toFixed(2)}
@@ -656,7 +720,7 @@ const InfoItem = ({
   label: string
   value: string
   mono?: boolean
-  badge?: 'amber' | 'emerald' | 'red' | 'gray'
+  badge?: 'amber' | 'emerald' | 'red' | 'gray' | 'indigo'
 }) => (
   <div>
     <p className="text-xs text-gray-500 mb-1 font-medium">{label}</p>
@@ -665,6 +729,7 @@ const InfoItem = ({
         badge === 'amber' ? 'bg-amber-100 text-amber-800' :
         badge === 'emerald' ? 'bg-emerald-100 text-emerald-800' :
         badge === 'red' ? 'bg-red-100 text-red-800' :
+        badge === 'indigo' ? 'bg-indigo-100 text-indigo-800' :
         'bg-gray-100 text-gray-800'
       }`}>
         {value}
@@ -696,5 +761,80 @@ const Modal = ({
       </div>
       {children}
     </div>
+  </div>
+)
+
+
+const ATTEMPT_CHIP: Record<string, string> = {
+  RESERVED: 'bg-gray-100 text-gray-700',
+  SUBMITTED: 'bg-blue-100 text-blue-800',
+  PENDING: 'bg-amber-100 text-amber-800',
+  SUCCEEDED: 'bg-emerald-100 text-emerald-800',
+  FAILED: 'bg-red-100 text-red-800',
+  CANCELED: 'bg-gray-100 text-gray-700',
+}
+
+const FEE_LABEL: Record<string, string> = {
+  SUBMITTED: 'Commission hand-back: submitted',
+  SUCCEEDED: 'Commission hand-back: done',
+  FAILED: 'Commission hand-back: failed',
+  SKIPPED: 'Commission hand-back: not needed',
+}
+
+const label = (v: string) => {
+  const t = v.toLowerCase().replace(/_/g, ' ')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
+const AttemptRow = ({
+  attempt,
+  events,
+  currency,
+}: {
+  attempt: RefundAttempt
+  events: RefundAttemptEvent[]
+  currency: string
+}) => (
+  <div className="border border-gray-200 rounded-lg p-4 space-y-2">
+    <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center gap-3">
+        <span className="text-lg font-bold text-gray-900">
+          {currency} {(attempt.amount_cents / 100).toFixed(2)}
+        </span>
+        <span className={`inline-flex px-2.5 py-1 rounded-md text-xs font-medium ${ATTEMPT_CHIP[attempt.status] ?? 'bg-gray-100 text-gray-700'}`}>
+          {label(attempt.status)}
+        </span>
+      </div>
+      <span className="text-xs text-gray-500">{label(attempt.kind)}</span>
+    </div>
+    <p className="text-xs text-gray-500 font-mono break-all">{attempt.payment_intent_id}</p>
+    <div className="text-xs text-gray-600 flex flex-wrap gap-x-4 gap-y-1">
+      {attempt.fee_refund_status && <span>{FEE_LABEL[attempt.fee_refund_status]}</span>}
+      {attempt.commission_cents > 0 && <span>Commission {(attempt.commission_cents / 100).toFixed(2)}</span>}
+      {attempt.reversal_status === 'PENDING' && (
+        <span className="text-amber-700">
+          Restaurant share {((attempt.reversal_amount_cents ?? 0) / 100).toFixed(2)} still to collect (its balance was too low; customer already refunded)
+        </span>
+      )}
+      {attempt.reversal_status === 'SUCCEEDED' && <span>Restaurant share {((attempt.reversal_amount_cents ?? 0) / 100).toFixed(2)} collected later</span>}
+      {attempt.stripe_status && <span>Stripe: {attempt.stripe_status}</span>}
+    </div>
+    {attempt.failure_reason && (
+      <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{attempt.failure_reason}</p>
+    )}
+    {events.length > 0 && (
+      <ul className="border-l-2 border-gray-200 pl-3 space-y-1 pt-1">
+        {events.map((e, i) => {
+          const d = typeof e.detail === 'string' ? e.detail : e.detail ? JSON.stringify(e.detail) : ''
+          return (
+            <li key={i} className="text-xs text-gray-600">
+              <span className="font-medium text-gray-800">{label(e.event)}</span>
+              <span className="text-gray-400"> · {new Date(e.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+              {d && <span className="text-gray-500 break-all"> – {d}</span>}
+            </li>
+          )
+        })}
+      </ul>
+    )}
   </div>
 )

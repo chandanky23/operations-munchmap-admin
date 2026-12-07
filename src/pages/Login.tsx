@@ -24,7 +24,7 @@ export const Login = () => {
       setHash(response.hash)
       setStep('otp')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send OTP')
+      setError(err instanceof Error && !err.message.startsWith('HTTP 401') ? err.message : 'No admin account found for this email.')
     } finally {
       setIsLoading(false)
     }
@@ -37,7 +37,7 @@ export const Login = () => {
 
     try {
       await verifyOTP(email, otp, hash)
-      navigate('/refunds')
+      navigate('/restaurants')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid OTP')
     } finally {

@@ -6,6 +6,8 @@ import type {
   RefundActionResponse,
   ProcessRefundRequest,
   PendingRefundStatus,
+  RefundAttemptsResponse,
+  ReconcileResponse,
 } from '../types'
 
 export interface GetRefundsParams {
@@ -84,5 +86,17 @@ export const refundsApi = {
       `/api/v1/admin/refunds/${refundId}/mark-commission-recovered`,
       recoveryNotes ? { recovery_notes: recoveryNotes } : undefined
     )
+  },
+
+  async getAttempts(refundId: string): Promise<RefundAttemptsResponse> {
+    return apiClient.get<RefundAttemptsResponse>(`/api/v1/admin/refunds/${refundId}/attempts`)
+  },
+
+  async retryRefund(refundId: string): Promise<RefundActionResponse> {
+    return apiClient.post<RefundActionResponse>(`/api/v1/admin/refunds/${refundId}/retry`)
+  },
+
+  async reconcile(): Promise<ReconcileResponse> {
+    return apiClient.post<ReconcileResponse>('/api/v1/admin/refunds/reconcile')
   },
 }

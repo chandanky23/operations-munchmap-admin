@@ -6,6 +6,10 @@ import { Layout } from './components/Layout'
 import { Login } from './pages/Login'
 import { Refunds } from './pages/Refunds'
 import { RefundDetail } from './pages/RefundDetail'
+import { Issues } from './pages/Issues'
+import { IssueDetail } from './pages/IssueDetail'
+import { Feedback } from './pages/Feedback'
+import { Employers } from './pages/Employers'
 import { RestaurantApprovals } from './pages/RestaurantApprovals'
 
 const queryClient = new QueryClient({
@@ -38,6 +42,10 @@ function App() {
               <Route path="restaurants" element={<RestaurantApprovals />} />
               <Route path="refunds" element={<Refunds />} />
               <Route path="refunds/:refundId" element={<RefundDetail />} />
+              <Route path="issues" element={<Issues />} />
+              <Route path="issues/:issueId" element={<IssueDetail />} />
+              <Route path="feedback" element={<Feedback />} />
+              <Route path="employers" element={<Employers />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/restaurants" replace />} />

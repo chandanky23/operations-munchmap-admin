@@ -82,3 +82,40 @@ export interface RefundActionResponse {
   message: string
   data: PendingRefund
 }
+
+export type RefundAttemptStatus = 'RESERVED' | 'SUBMITTED' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED'
+
+export interface RefundAttempt {
+  id: string
+  payment_intent_id: string
+  kind: 'ORDER_CANCEL' | 'SUPPORT_ISSUE' | 'CAPTURE_ROLLBACK'
+  amount_cents: number
+  status: RefundAttemptStatus
+  stripe_status: string | null
+  failure_reason: string | null
+  commission_cents: number
+  fee_refund_status: null | 'SUBMITTED' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED'
+  reversal_status?: 'PENDING' | 'SUCCEEDED' | null
+  reversal_amount_cents?: number | null
+  created_at: string
+}
+
+export interface RefundAttemptEvent {
+  attempt_id: string
+  event: string
+  detail: unknown
+  created_at: string
+}
+
+export interface RefundAttemptsResponse {
+  success: boolean
+  data: { attempts: RefundAttempt[]; events: RefundAttemptEvent[] }
+}
+
+export interface ReconcileResponse {
+  success: boolean
+  data: {
+    resolved: number
+    discrepancies: { payment_intent_id: string; ledger_cents: number; stripe_refunded_cents: number }[]
+  }
+}

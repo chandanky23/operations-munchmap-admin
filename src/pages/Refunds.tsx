@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { refundsApi } from '../api'
 import { PendingRefundStatus, type PendingRefund } from '../types'
-import { AlertCircle, CheckCircle, Clock, XCircle, ChevronRight, RefreshCw, Receipt } from 'lucide-react'
+import { AlertCircle, CheckCircle, Clock, XCircle, ChevronRight, RefreshCw, Receipt, Scale } from 'lucide-react'
 
 const statusConfig = {
   [PendingRefundStatus.PENDING_ADMIN_REVIEW]: {
@@ -59,6 +59,12 @@ export const Refunds = () => {
 
   const refunds = data?.data || []
 
+  const reconcileMutation = useMutation({
+    mutationFn: () => refundsApi.reconcile(),
+    onSuccess: () => refetch(),
+  })
+  const reconcileResult = reconcileMutation.data?.data
+
   const handleViewDetails = (refund: PendingRefund) => {
     navigate(`/refunds/${refund.id}`)
   }
@@ -78,14 +84,67 @@ export const Refunds = () => {
             Monitor and process refund requests from cancelled orders
           </p>
         </div>
-        <button
-          onClick={() => refetch()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm font-medium text-gray-700"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => reconcileMutation.mutate()}
+            disabled={reconcileMutation.isPending}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition-colors shadow-sm font-medium text-gray-700"
+          >
+            <Scale className="w-4 h-4" />
+            {reconcileMutation.isPending ? 'Reconciling...' : 'Reconcile with Stripe'}
+          </button>
+          <button
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm font-medium text-gray-700"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Refresh
+          </button>
+        </div>
       </div>
+
+      {reconcileMutation.isError && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">
+          {reconcileMutation.error instanceof Error ? reconcileMutation.error.message : 'Reconcile failed'}
+        </div>
+      )}
+      {reconcileResult && reconcileResult.discrepancies.length === 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 flex items-center gap-2">
+          <CheckCircle className="w-5 h-5" />
+          <span>
+            All matching
+            {reconcileResult.resolved > 0 && ` – ${reconcileResult.resolved} pending refund(s) resolved`}
+          </span>
+        </div>
+      )}
+      {reconcileResult && reconcileResult.discrepancies.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3">
+          <p className="text-sm font-semibold text-amber-900 flex items-center gap-2">
+            <AlertCircle className="w-5 h-5" />
+            {reconcileResult.discrepancies.length} discrepanc{reconcileResult.discrepancies.length === 1 ? 'y' : 'ies'} between our ledger and Stripe
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs text-amber-800 uppercase">
+                <tr>
+                  <th className="py-1 pr-4">Payment intent</th>
+                  <th className="py-1 pr-4">Our ledger</th>
+                  <th className="py-1">Stripe</th>
+                </tr>
+              </thead>
+              <tbody className="text-amber-900">
+                {reconcileResult.discrepancies.map((d) => (
+                  <tr key={d.payment_intent_id} className="border-t border-amber-200">
+                    <td className="py-1.5 pr-4 font-mono text-xs break-all">{d.payment_intent_id}</td>
+                    <td className="py-1.5 pr-4">€{(d.ledger_cents / 100).toFixed(2)}</td>
+                    <td className="py-1.5">€{(d.stripe_refunded_cents / 100).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
